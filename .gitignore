@@ -1,0 +1,27 @@
+# Data, local reference symlinks & generated caches (root-anchored so mimicduo_metal/data/ is tracked!)
+/data/
+/runs/
+/eval_out/
+*.pt
+*.npz
+uv.lock
+
+# Build outputs
+/build/
+*.so
+*.dylib
+*.metallib
+*.air
+*.o
+
+# Python / uv
+/.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,4 @@
+4ca0fb69c05c93a335d78280c695d6116da7b73185f248f52f5be90ef541ee52  motrixgrad-0.1.0-py3-none-any.whl
+0c0680b0ff945d0cbbb015073b97a39a32f877894e4b95232e3502ea89a6e970  motrixgrad_g1_metal-0.1.0-cp311-cp311-macosx_14_0_arm64.whl
+4fb266a906fdb6cb2d762f5e89caf72ff4a77fef0407959007960e653c2628b0  motrixgrad_g1_metal-0.1.0-cp312-cp312-macosx_14_0_arm64.whl
+a69488eba0a58670f690a56997abe9de79f8605f9caff1d991e35afede4dff05  motrixgrad_g1_metal-0.1.0-cp313-cp313-macosx_14_0_arm64.whl

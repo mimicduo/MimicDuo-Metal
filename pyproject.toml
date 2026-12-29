@@ -1,0 +1,35 @@
+[project]
+name = "mimicduo-metal"
+version = "0.1.0"
+description = "MimicDuo frozen recipe implemented on macOS Apple Silicon with Metal (MotrixGrad) + MLX"
+requires-python = ">=3.11"
+dependencies = [
+    "mlx>=0.30.0",
+    "motrixgrad==0.1.0",
+    "motrixgrad-g1-metal==0.1.0",
+    "numpy>=1.26.0",
+    "scipy>=1.13.0",
+    "mujoco>=3.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+data = [
+    "huggingface-hub>=0.24",
+    "pyarrow>=15.0",
+]
+
+[project.scripts]
+mimicduo-metal-train = "mimicduo_metal.train.cli:main"
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["mimicduo_metal*"]
+
+[tool.uv]
+find-links = ["wheels"]
