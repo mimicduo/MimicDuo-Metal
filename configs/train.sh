@@ -76,13 +76,15 @@ exec "${PYTHON_CMD[@]}" -m mimicduo_metal.train.cli \
   --g1-substeps 4 \
   --g1-max-iters 12 \
   --train-floor-friction 0.3 \
-  --sc-leg-margin 0.036 \
+  --sc-leg-margin 0.024 \
   --sc-leg-weight 0.78 \
   --sc-body-floor 0.0015 \
   --sc-body-margin 0.008 \
   --sc-body-weight 0.102 \
   --sc-project-soft-limits \
   --sc-soft-limit-ratio 0.90 \
+  --w-q-track 0.20 \
+  --q-track-deadzone 0.18 \
   --actor-fail-start-iter 2000 \
   --actor-fail-penalty 0.75 \
   --actor-fail-tau-z 0.015 \

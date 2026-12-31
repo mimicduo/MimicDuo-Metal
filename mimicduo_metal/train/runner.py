@@ -392,6 +392,23 @@ class MetalExamEngineAdapter:
 # ============================================================================
 
 
+def compute_deadzone_huber_qtrack_dq(
+    q_post_hw: mx.array,
+    ref_q_hw: mx.array,
+    q_scale: float,
+    q_deadzone: float,
+    sc_dq_hw: mx.array | None = None,
+    huber_cap: float = 0.35,
+) -> mx.array:
+    """Actor-only deadzone Huber joint-angle tracking gradient dL/dq [B, 29] with strict SC priority."""
+    err = q_post_hw[:, 7:36] - ref_q_hw[:, 7:36]
+    excess = mx.minimum(mx.maximum(mx.abs(err) - q_deadzone, 0.0), huber_cap)
+    q_dq = q_scale * mx.where(err >= 0.0, excess, -excess)
+    if sc_dq_hw is not None:
+        q_dq = mx.where((sc_dq_hw * q_dq) < 0.0, 0.0, q_dq)
+    return q_dq
+
+
 class MimicDuoTrainer:
     """Production MimicDuo Two-Horizon Trainer on Apple Silicon (pure Metal + MLX)."""
 
@@ -452,7 +469,25 @@ class MimicDuoTrainer:
         self.sim.alloc_tape_ring(max_slots=self.h_max, substeps=int(cfg.g1_substeps), num_worlds=self.w)
         self.task_ops = G1MetalTaskOps(sim=self.sim)
 
-        # 3. Actor-only analytic Capsule Self-Collision
+        # 3. Actor-only analytic Capsule Self-Collision & Deadzone Joint-Angle Tracking
+        self.w_q_track = float(cfg.w_q_track)
+        self.q_track_deadzone = float(cfg.q_track_deadzone)
+        _q_scale_f = float(self.w_q_track * MAX_REWARD)
+        _q_dz_f = float(self.q_track_deadzone)
+
+        @mx.compile
+        def _qtrack_dq_fn(q_post_hw: mx.array, ref_q_hw: mx.array) -> mx.array:
+            return compute_deadzone_huber_qtrack_dq(q_post_hw, ref_q_hw, _q_scale_f, _q_dz_f)
+
+        @mx.compile
+        def _qtrack_sc_merged_fn(q_post_hw: mx.array, ref_q_hw: mx.array, sc_dq_hw: mx.array) -> mx.array:
+            return sc_dq_hw + compute_deadzone_huber_qtrack_dq(
+                q_post_hw, ref_q_hw, _q_scale_f, _q_dz_f, sc_dq_hw=sc_dq_hw
+            )
+
+        self._compiled_qtrack_dq = _qtrack_dq_fn
+        self._compiled_qtrack_sc_merged = _qtrack_sc_merged_fn
+
         self.sc_cost: G1MetalCapsuleSC | None = (
             G1MetalCapsuleSC(
                 leg_weight=float(cfg.sc_leg_weight),
@@ -1944,7 +1979,8 @@ class MimicDuoTrainer:
         gr_all = mx.where(bad_all != 0, 0.0, rscale_f).astype(mx.float32)  # [H, W]
 
         need_fail_pen = self.actor_fail_activated and self.actor_fail_penalty > 0.0
-        need_q_hw = (self.sc_cost is not None) or need_fail_pen or (update_norms and self.failure_curr is not None)
+        need_qtrack = self.w_q_track > 0.0
+        need_q_hw = (self.sc_cost is not None) or need_qtrack or need_fail_pen or (update_norms and self.failure_curr is not None)
         q_post_hw: mx.array | None = None
         ref_q_hw: mx.array | None = None
         if need_q_hw:
@@ -1967,6 +2003,16 @@ class MimicDuoTrainer:
             )
             sc_cost_mean = mx.mean(sc_c_hw) / float(MAX_REWARD)
             sc_dq_all = sc_dq_hw.reshape(h, w, G1_NU)
+
+        # Actor-only deadzone Huber joint-angle tracking barrier with strict SC priority
+        if need_qtrack:
+            assert q_post_hw is not None and ref_q_hw is not None
+            if sc_dq_all is None:
+                sc_dq_all = self._compiled_qtrack_dq(q_post_hw, ref_q_hw).reshape(h, w, G1_NU)
+            else:
+                sc_dq_all = self._compiled_qtrack_sc_merged(
+                    q_post_hw, ref_q_hw, sc_dq_all.reshape(h * w, G1_NU)
+                ).reshape(h, w, G1_NU)
 
         # Actor-only batched Smooth Survival Boundary across all H*W post states in ONE compiled dispatch
         fail_dq_all: mx.array | None = None
