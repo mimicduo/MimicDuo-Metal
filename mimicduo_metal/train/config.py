@@ -109,13 +109,15 @@ class MimicDuoConfig:
     reset_noise: bool = True
 
     sc_bin: str = str(DEFAULT_BAKED_CAPSULES)
-    sc_leg_margin: float = 0.036
+    sc_leg_margin: float = 0.024
     sc_leg_weight: float = 0.78
     sc_body_floor: float = 0.0015
     sc_body_margin: float = 0.008
     sc_body_weight: float = 0.102
     sc_project_soft_limits: bool = True
     sc_soft_limit_ratio: float = 0.90
+    w_q_track: float = 0.20
+    q_track_deadzone: float = 0.18
 
     # 3. Smooth Survival Boundary (Actor-only) & Delayed Reset Push
     actor_fail_start_iter: int = 2000
@@ -269,6 +271,7 @@ class MimicDuoConfig:
             self.train_floor_friction = 1.0
             self.sc_leg_weight = 0.0
             self.sc_body_weight = 0.0
+            self.w_q_track = 0.0
             self.reset_push = 0.0
         env_cache = os.environ.get("MIMICDUO_SAVED_ACTOR_CACHE")
         if env_cache is not None and env_cache.strip() != "":
@@ -340,6 +343,18 @@ def build_argparser() -> argparse.ArgumentParser:
     g_phys.add_argument("--sc-project-soft-limits", dest="sc_project_soft_limits", action="store_true", default=d.sc_project_soft_limits)
     g_phys.add_argument("--no-sc-project-soft-limits", dest="sc_project_soft_limits", action="store_false")
     g_phys.add_argument("--sc-soft-limit-ratio", type=float, default=d.sc_soft_limit_ratio)
+    g_phys.add_argument(
+        "--w-q-track",
+        type=float,
+        default=d.w_q_track,
+        help="Actor-only conflict-gated deadzone-Huber joint-angle tracking barrier weight (scaled by max_step_reward)",
+    )
+    g_phys.add_argument(
+        "--q-track-deadzone",
+        type=float,
+        default=d.q_track_deadzone,
+        help="Joint-angle deviation deadzone [rad] below which --w-q-track is inactive",
+    )
 
     # 3. Smooth Survival Boundary & Reset Push
     g_bar = ap.add_argument_group("Survival Boundary & Reset Push")

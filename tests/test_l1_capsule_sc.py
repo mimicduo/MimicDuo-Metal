@@ -517,3 +517,62 @@ def test_exact_left_right_symmetry_tie_splitting(baked_caps: _CapsuleSCModel):
     sym_err_dg = float(np.max(np.abs(dg_np - dg_mirror)))
     assert sym_err_dq < 1e-5, f"q_fwd_bwd broke L-R symmetry tie splitting: max_err={sym_err_dq:.6e}"
     assert sym_err_dg < 1e-5, f"leg_gap_grad broke L-R symmetry tie splitting: max_err={sym_err_dg:.6e}"
+
+
+def test_deadzone_huber_qtrack_dq_and_symmetry():
+    """Verify MLX deadzone-Huber joint tracking gradient, saturation cap, Z2 symmetry, and bare_sim override."""
+    from mimicduo_metal.train.config import MimicDuoConfig
+    from mimicduo_metal.train.runner import compute_deadzone_huber_qtrack_dq
+
+    perm = np.array(G1_JOINT_PERM, dtype=np.int64)
+    sign = np.array(G1_JOINT_SIGN, dtype=np.float32)
+
+    dz = 0.15
+    q_scale = 0.10
+    cap = 0.35
+    errs0 = np.linspace(-1.2, 1.2, G1_NU, dtype=np.float32)
+    errs0[0] = 0.10
+    errs0[1] = -0.14
+    errs0[2] = 0.30
+    errs0[3] = -0.40
+    errs0[4] = 1.80
+    errs0[5] = -2.50
+
+    q_ref = np.zeros((3, G1_NQ), dtype=np.float32)
+    q_post = np.zeros((3, G1_NQ), dtype=np.float32)
+    q_post[0, 7:36] = errs0
+    q_post[1, 7:36] = errs0[perm] * sign
+    q_ref[2, 7:36] = 0.4
+    q_post[2, 7:36] = 0.65
+
+    dq = compute_deadzone_huber_qtrack_dq(mx.array(q_post), mx.array(q_ref), q_scale, dz)
+    mx.eval(dq)
+    dq_np = np.asarray(dq)
+
+    err_all = q_post[:, 7:36] - q_ref[:, 7:36]
+    excess_exp = np.clip(np.abs(err_all) - dz, 0.0, cap)
+    dq_exp = q_scale * np.where(err_all >= 0.0, excess_exp, -excess_exp)
+
+    assert np.allclose(dq_np, dq_exp, atol=1e-6)
+    assert np.allclose(dq_np[0, :2], 0.0, atol=1e-7)
+    assert np.allclose(dq_np[1], dq_np[0, perm] * sign, atol=1e-6)
+
+    # Strict SC priority: opposing sc_dq zeroes q_dq, aligned/zero sc_dq keeps q_dq
+    sc_conflict = np.zeros((3, G1_NU), dtype=np.float32)
+    sc_conflict[0, 2] = -0.5  # opposes dq_exp[0, 2] > 0 -> zeroed
+    sc_conflict[0, 3] = -0.5  # aligns with dq_exp[0, 3] < 0 -> kept
+    dq_gated = compute_deadzone_huber_qtrack_dq(
+        mx.array(q_post), mx.array(q_ref), q_scale, dz, sc_dq_hw=mx.array(sc_conflict)
+    )
+    mx.eval(dq_gated)
+    dq_gated_np = np.asarray(dq_gated)
+    assert abs(float(dq_gated_np[0, 2])) < 1e-7
+    assert np.allclose(dq_gated_np[0, 3], dq_exp[0, 3], atol=1e-6)
+
+    cfg_def = MimicDuoConfig()
+    assert cfg_def.sc_leg_margin == 0.024
+    assert cfg_def.w_q_track == 0.20
+    assert cfg_def.q_track_deadzone == 0.18
+
+    cfg = MimicDuoConfig(bare_sim=True, w_q_track=1.0).apply_overrides()
+    assert cfg.w_q_track == 0.0
